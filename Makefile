@@ -23,8 +23,8 @@ test: $(TARGET)
 	./$(TARGET) 4096 10
 
 env:
-	echo performance | sudo tee /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor | true
-	echo off | sudo tee /sys/devices/system/cpu/smt/control
+	echo performance | sudo tee /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor || true
+	test -f /sys/devices/system/cpu/smt/control && echo off | sudo tee /sys/devices/system/cpu/smt/control || true
 
 py:
 	@python performance.py

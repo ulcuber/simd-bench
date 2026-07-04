@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <cpuid.h>
 
 long get_param(const char * path, const int required)
 {
@@ -58,6 +59,25 @@ float force_computation(const float *matrix, int size) {
         sum += matrix[i];
     }
     return sum;
+}
+
+int get_amd_avx2_multiplier() {
+#if defined(__x86_64__) || defined(_M_X64)
+    unsigned int eax, ebx, ecx, edx;
+    char vendor[13] = {0};
+
+    // Get vendor string
+    __cpuid(0, eax, ebx, ecx, edx);
+    memcpy(vendor, &ebx, 4);
+    memcpy(vendor+4, &edx, 4);
+    memcpy(vendor+8, &ecx, 4);
+
+    if (strcmp(vendor, "AuthenticAMD") == 0) {
+        // AMD with AVX2 has 2x FMA units
+        return 2;  // Multiplier for AMD's dual AVX2
+    }
+#endif
+    return 1;  // Default for Intel
 }
 
 int main(int argc, const char *argv[]) {
@@ -133,11 +153,14 @@ int main(int argc, const char *argv[]) {
     if (cores < 1) cores = 1;
 
     long max_freq = get_param("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq", 1);
+    long cur_freq = get_param("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", 1);
+    long freq = cur_freq > max_freq ? cur_freq : max_freq;
 
     const char* instruction_set = "Standard scalar / No extensions";
     int sim_width_sp = 1;  // Single Precision Operations per instruction
     int sim_width_dp = 1;  // Double Precision Operations per instruction
     int fma_multiplier = 1;
+    int amd_avx2_boost = 1;
 
 #if defined(__x86_64__) || defined(_M_X64)
     if (__builtin_cpu_supports("avx512f")) {
@@ -150,6 +173,7 @@ int main(int argc, const char *argv[]) {
         sim_width_sp = 8;
         sim_width_dp = 4;
         fma_multiplier = 2; // AVX2 introduces mandatory fused multiply-add
+        amd_avx2_boost = get_amd_avx2_multiplier();
     } else if (__builtin_cpu_supports("avx")) {
         instruction_set = "AVX (Vector width: 256-bit)";
         sim_width_sp = 8;
@@ -168,14 +192,16 @@ int main(int argc, const char *argv[]) {
     fma_multiplier = 2; // Native pipelined FMA support
 #endif
 
-    double gflops_sp = cores * max_freq * sim_width_sp * fma_multiplier / 1e6;
-    double gflops_dp = cores * max_freq * sim_width_dp * fma_multiplier / 1e6;
+    double gflops_sp = cores * freq * sim_width_sp * fma_multiplier * amd_avx2_boost / 1e6;
+    double gflops_dp = cores * freq * sim_width_dp * fma_multiplier * amd_avx2_boost / 1e6;
     double efficiency = (gflops / gflops_sp) * 100.0;
 
     printf("Detected Cores:       %ld\n", cores);
     printf("Max Clock Speed:      %.2f MHz\n", max_freq / 1e3);
+    printf("Real Clock Speed:     %.2f MHz\n", freq / 1e3);
     printf("Highest SIMD Target:  %s\n", instruction_set);
     printf("FMA Status:           %s\n", (fma_multiplier == 2) ? "Enabled (2x Multiplier)" : "Disabled (1x)");
+    printf("AMD AVX2 Boost:       x%d\n", amd_avx2_boost);
     printf("Single Precision (FP32) Peak: %.2f GFLOPS\n", gflops_sp);
     printf("Double Precision (FP64) Peak: %.2f GFLOPS\n", gflops_dp);
     printf("Efficiency: %.1f%% of theoretical peak\n", efficiency);
