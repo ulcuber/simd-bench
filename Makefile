@@ -1,6 +1,6 @@
 CC = gcc
 CFLAGS = -O3 -march=native -mtune=native -flto -fopenmp -fno-semantic-interposition $(shell pkg-config --cflags openblas)
-LDFLAGS = -lopenblas -lm -fopenmp $(shell pkg-config --libs openblas)
+LDFLAGS = -lm -fopenmp $(shell pkg-config --libs openblas)
 SOURCES = benchmark.c
 TARGET = benchmark
 
